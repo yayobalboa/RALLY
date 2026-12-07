@@ -1,4 +1,3 @@
-
 import {CONFIG,isConfigured} from "../config.js";
 import {PadelStore} from "./data.js";
 import {generateRounds} from "./scheduler.js";
@@ -68,9 +67,10 @@ function notify(message,error=false){
 async function task(fn){
   if(working)return;
   working=true;
+  $("#connection").textContent="Guardando / sincronizando…";
   try{await fn();render();}
   catch(error){console.error(error);notify(error.message||"Ocurrió un problema.",true);}
-  finally{working=false;if(!store.session&&!store.demo&&!personalLink)render();}
+  finally{working=false;if(!personalLink){$("#connection").textContent=store.demo?"Vista de ejemplo":store.session?.canEdit?"Sesión de organización":"Consulta pública";if(!store.session&&!store.demo)render();}}
 }
 
 function filteredTournaments(){return [...store.data.tournaments].filter(t=>activeGroup==="all"||t.groupId===activeGroup)
@@ -82,8 +82,10 @@ function groupOptions(includeAll=true){return `${includeAll?'<option value="all"
 function render(){
   document.body.classList.toggle("profile-mode",Boolean(personalLink));
   if(personalLink){$("#view").innerHTML=personalProfileView();return;}
-  $("#connection").textContent=store.demo?"Vista de ejemplo":store.session?.canEdit?"Sesión de organización":"Consulta pública";
+  $("#connection").textContent=working?"Guardando / sincronizando…":store.demo?"Vista de ejemplo":store.session?.canEdit?"Sesión de organización":"Consulta pública";
+  if(activeGroup!=="all"&&!store.data.groups.some(g=>g.id===activeGroup&&g.active!==false))activeGroup="all";
   $("#groupSelect").innerHTML=groupOptions();
+  $("#groupSelect").value=activeGroup;
   $("#signOut").hidden=store.demo||!store.session;
   document.querySelectorAll('[data-action="navigate"]').forEach(el=>el.classList.toggle("active",el.dataset.view===currentView));
   const alert=store.demo?'<div class="demo-alert"><b>MODO DEMOSTRACIÓN.</b> Los cambios se guardan solo en este navegador. Para sincronizar a todos los dispositivos, configura Google Sheets siguiendo el README.</div>':'';
@@ -191,12 +193,12 @@ function detailView(id){
 }
 
 function rankingView(){
-  const rows=historicalRanking(store.data,activeGroup);
+  const rows=historicalRanking(store.data,activeGroup).filter(r=>store.data.groups.some(g=>g.memberIds.includes(r.playerId))||r.tournaments>0);
   const ratings=getRatings(store.data,activeGroup);
   return `<div class="section-heading"><div><div class="eyebrow">EL CIRCUITO</div><h1>Ranking histórico</h1>
     <p class="section-description">Inspirado en FIP: mejores 22 torneos de las últimas 52 semanas. Escala de puntos amateur.</p></div><span class="tag gold">Temporada móvil</span></div>
     <div class="card"><div class="table-scroll"><table class="data-table"><thead><tr><th>Pos.</th><th>Jugador</th><th>Torneos</th><th>Puntos ranking</th><th>Nivel Elo</th></tr></thead><tbody>
-    ${rows.map((r,i)=>`<tr><td><span class="place ${i===0?"first":""}">${i+1}</span></td><td><strong>${esc(r.name)}</strong></td><td>${r.tournaments}</td>
+    ${rows.map((r,i)=>`<tr><td><span class="place ${i===0?"first":""}">${r.tournaments?i+1:"—"}</span></td><td><strong>${esc(r.name)}</strong></td><td>${r.tournaments}</td>
       <td><strong class="highlight">${r.points}</strong></td><td>${Math.round(ratings[r.playerId]||1500)}</td></tr>`).join("")}
     </tbody></table></div></div><div class="card" style="margin-top:18px"><h3>¿Cómo se calcula?</h3>
     <p>Al finalizar cada torneo se reparten puntos por posición: 100 al 1.º, 70 al 2.º, 50 al 3.º, 35 al 4.º, y así sucesivamente. Las ligas y especiales tienen multiplicadores 1.5× y 2×. Solo cuentan los 22 mejores resultados de los 364 días anteriores.</p>
@@ -209,7 +211,7 @@ function playersView(){
   const rating=getRatings(store.data,activeGroup);
   const editable=store.session?.owner||store.session?.canEdit;
   return `<div class="section-heading"><div><div class="eyebrow">LA COMUNIDAD</div><h1>Jugadores</h1><p class="section-description">Registro permanente con estadísticas acumuladas. Cada jugador puede actualizar su perfil mediante un enlace personal, sin correo.</p></div>
-    ${editable?'<button class="button" data-action="add-player">+ Agregar jugador</button>':''}</div>
+    ${editable?'<button class="button" data-action="add-player">+ Agregar jugador</button>':''}${store.session?.owner?'<button class="button button-outline" data-action="clean-players">Limpiar jugadores sin grupo</button>':''}</div>
     <div class="cards">${list.map((p,i)=>{const stats=playerHistory(store.data,p.id,activeGroup);
       const allowed=store.session?.owner||store.data.groups.some(g=>g.memberIds.includes(p.id)&&canEditGroup(g.id));
       const picture=p.photoData?`<img class="avatar-photo" src="${esc(p.photoData)}" alt="Foto de ${esc(p.name)}"/>`:htmlAvatar(p.name,i);
@@ -252,6 +254,12 @@ function modalNewPlayer(id=null){
   </form>`);
 }
 
+function modalCleanPlayers(){
+  if(!store.session?.owner)return;
+  const d=store.data, used=new Set([...d.groups.flatMap(g=>g.memberIds||[]),...d.tournaments.flatMap(t=>t.playerIds||[]),...d.matches.flatMap(m=>[...m.teamA,...m.teamB]),...d.rounds.flatMap(r=>r.rests||[])]);
+  const candidates=d.players.filter(p=>!used.has(p.id));
+  modal("Limpiar jugadores sin grupo ni torneo",`<form data-form="clean-players"><p>Selecciona únicamente registros de prueba. Los demás se conservarán. Esta operación es definitiva.</p><div class="checkbox-grid">${candidates.map(p=>`<label class="check-pill"><input type="checkbox" name="ids" value="${esc(p.id)}"/>${esc(p.name)}</label>`).join("")||"No hay candidatos."}</div><div class="field"><label>Escribe ELIMINAR para confirmar</label><input name="confirm" required pattern="ELIMINAR"/></div>${buttons("Eliminar seleccionados")}</form>`);
+}
 function modalNewGroup(){modal("Crear grupo",`<form data-form="new-group"><div class="field"><label>Nombre del club o grupo</label><input name="name" maxlength="80" required placeholder="Ej. Pádel Aragón"/></div>${buttons("Crear grupo")}</form>`);}
 
 function modalEditGroup(id){
@@ -322,6 +330,9 @@ async function handleSubmit(form){
     if(photoData!==undefined)changes.photoData=photoData;
     personalRecord=await store.savePersonalProfile(personalLink.playerId,personalLink.accessToken,changes);
     photoRemoved=false;notify("¡Perfil actualizado!");
+  }else if(form.dataset.form==="clean-players"){
+    const ids=info.getAll("ids");if(!ids.length)throw new Error("Selecciona al menos un jugador.");
+    await store.write("deleteOrphanPlayers",{ids,confirm:get("confirm")});closeModal();notify("Jugadores seleccionados eliminados.");
   }else if(form.dataset.form==="add-player"){
     const groupId=activeGroup;
     const player=await store.write("createPlayer",{name:get("name")});
@@ -373,7 +384,17 @@ async function handleSubmit(form){
     const a=get("scoreA"),b=get("scoreB");
     if((a==="")!== (b===""))throw new Error("Llena los dos marcadores o borra ambos.");
     if(a!==""&&!isScoreValid(t,a,b))throw new Error(t.format==="firstTo"?`Una pareja debe llegar exactamente a ${t.target}.`:"El resultado no es válido.");
-    await store.write("saveScore",{matchId:form.dataset.id,scoreA:a===""?null:Number(a),scoreB:b===""?null:Number(b)});
+    const payload={matchId:form.dataset.id,scoreA:a===""?null:Number(a),scoreB:b===""?null:Number(b)};
+    const match=store.data.matches.find(m=>m.id===payload.matchId);
+    if(!match)throw new Error("Partido no encontrado.");
+    // Preview only the table, without treating the result as saved or modifying the store.
+    const preview=store.data.matches.map(m=>m.id===match.id?{...m,scoreA:payload.scoreA,scoreB:payload.scoreB}:m);
+    const table=$("#view .data-table tbody");
+    const oldTable=table?.innerHTML;
+    if(table)table.innerHTML=standingsFor(t,preview).map((s,i)=>`<tr><td><span class="place ${i===0?"first":""}">${i+1}</span></td><td>${esc(nameById(s.playerId))}</td><td>${s.played}</td><td>${s.won}</td><td><strong>${s.points}</strong></td><td>${s.average.toFixed(2)}</td></tr>`).join("");
+    const submit=form.querySelector('button[type="submit"]');
+    if(submit){submit.disabled=true;submit.textContent="Guardando…";}
+    try{await store.write("saveScore",payload);}catch(error){if(table)table.innerHTML=oldTable;if(submit){submit.disabled=false;submit.textContent="Guardar resultado";}throw error;}
     notify("Resultado guardado y sincronizado.");
   }
 }
@@ -414,6 +435,7 @@ async function handleAction(target){
     case "choose-group":activeGroup=id;currentView="inicio";render();break;
     case "close-modal":closeModal();break;
     case "add-player":modalNewPlayer();break;
+    case "clean-players":modalCleanPlayers();break;
     case "edit-player":modalNewPlayer(id);break;
     case "new-group":modalNewGroup();break;
     case "edit-group":modalEditGroup(id);break;
