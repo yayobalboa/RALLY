@@ -1,5 +1,3 @@
-// Rellena estos tres valores después de completar la guía de instalación.
-// Son identificadores públicos, no contraseñas ni claves privadas.
 export const CONFIG = {
   sheetId: "1TZV4LlIz9Af2qLJF8yMn1enzcFZGFF6PHeJBxTgCRtI",
   googleClientId: "230415861831-fsd7ol9hm1gdh3asveab7sgb8unq3ibi.apps.googleusercontent.com",
