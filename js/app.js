@@ -1,3 +1,4 @@
+
 import {CONFIG,isConfigured} from "../config.js";
 import {PadelStore} from "./data.js";
 import {generateRounds} from "./scheduler.js";
@@ -12,7 +13,7 @@ const fmtDate=date=>date?new Date(date+"T12:00:00").toLocaleDateString("es-MX",{
 const today=()=>new Date().toLocaleDateString("en-CA");
 const initials=name=>name.split(/\s+/).slice(0,2).map(p=>p[0]||"").join("").toUpperCase();
 const htmlAvatar=(name,index=0)=>`<span class="avatar ${index%2?"alt":""}">${esc(initials(name))}</span>`;
-const statusLabel=t=>t.status==="finished"?'<span class="tag gold">Finalizado</span>':'<span class="tag blue">En juego</span>';
+const statusLabel=t=>t.status==="finished"?(t.partial?'<span class="tag gold">Cierre anticipado</span>':'<span class="tag gold">Finalizado</span>'):'<span class="tag blue">En juego</span>';
 const priorityNames={balanced:"Equilibrado",rotation:"Máxima rotación",rest:"Mínima espera"};
 const priorityDescriptions={
   balanced:"Combina descansos repartidos, compañeros distintos y variedad de rivales.",
@@ -69,7 +70,7 @@ async function task(fn){
   working=true;
   try{await fn();render();}
   catch(error){console.error(error);notify(error.message||"Ocurrió un problema.",true);}
-  finally{working=false;}
+  finally{working=false;if(!store.session&&!store.demo&&!personalLink)render();}
 }
 
 function filteredTournaments(){return [...store.data.tournaments].filter(t=>activeGroup==="all"||t.groupId===activeGroup)
@@ -168,6 +169,8 @@ function detailView(id){
     ${statusLabel(t)}</div>
     <div class="row wrap" style="margin-bottom:18px">${editable&&t.status==="active"?`<button class="button" data-action="add-rounds" data-id="${esc(t.id)}">+ Generar rondas</button><button class="button button-outline" data-action="finish-tournament" data-id="${esc(t.id)}">Finalizar torneo</button>`:""}
     ${editable&&t.status==="finished"?`<button class="button button-outline" data-action="reopen-tournament" data-id="${esc(t.id)}">Reabrir torneo</button>`:""}
+    ${editable&&t.status==="active"&&scored>0&&scored<matches.length?`<button class="button button-outline" data-action="finish-partial" data-id="${esc(t.id)}">Cerrar con lo jugado</button>`:""}
+    ${store.session?.owner?`<button class="button button-text" data-action="delete-tournament" data-id="${esc(t.id)}">Eliminar torneo</button>`:""}
     <span class="tag blue">${scored} de ${matches.length} resultados</span></div>
     <div class="grid-two" style="align-items:start"><section><h2>Enfrentamientos</h2>
       ${rounds.map(r=>`<div class="round-card"><div class="round-head"><h3 style="margin:0">Ronda ${r.number}</h3><span class="tag gray">${r.rests.length} descansan</span></div>
@@ -175,7 +178,7 @@ function detailView(id){
         <div class="match"><div class="team">${esc(teamName(m.teamA))}</div><div class="score">
         ${editable&&t.status==="active"?`<input aria-label="Puntos pareja A" type="number" min="0" max="${t.format==="firstTo"?t.target:999}" form="score-${esc(m.id)}" name="scoreA" value="${m.scoreA??""}" placeholder="–"/> <strong>:</strong>
           <input aria-label="Puntos pareja B" type="number" min="0" max="${t.format==="firstTo"?t.target:999}" form="score-${esc(m.id)}" name="scoreB" value="${m.scoreB??""}" placeholder="–"/>`:
-          `<strong>${m.scoreA??"–"} : ${m.scoreB??"–"}</strong>`}
+          `<strong>${t.status==="finished"&&!isScoreValid(t,m.scoreA,m.scoreB)?"No jugado":`${m.scoreA??"–"} : ${m.scoreB??"–"}`}</strong>`}
         </div><div class="team">${esc(teamName(m.teamB))}</div></div>
         ${editable&&t.status==="active"?`<form id="score-${esc(m.id)}" data-form="score" data-id="${esc(m.id)}"><div class="row end" style="margin-top:12px"><button type="submit" class="button button-outline button-sm">Guardar resultado</button></div></form>`:""}
       </div>`).join("")}
@@ -226,6 +229,8 @@ function groupsView(){
       <p class="muted">${g.memberIds.length} miembros · ${store.data.tournaments.filter(t=>t.groupId===g.id).length} torneos</p>
       <hr/><div class="row wrap"><button class="button button-outline button-sm" data-action="choose-group" data-id="${esc(g.id)}">Ver grupo</button>
       ${canEditGroup(g.id)?`<button class="button button-outline button-sm" data-action="members-group" data-id="${esc(g.id)}">Miembros</button>`:""}
+      ${editable?`<button class="button button-outline button-sm" data-action="edit-group" data-id="${esc(g.id)}">Editar nombre</button>`:""}
+      ${editable?`<button class="button button-text button-sm" data-action="delete-group" data-id="${esc(g.id)}">Eliminar grupo</button>`:""}
       ${editable?`<button class="button button-text button-sm" data-action="organizers-group" data-id="${esc(g.id)}">Permisos</button>`:""}</div>
     </div>`).join("")}</div>${!store.data.groups.length?'<div class="empty">Crea tu primer grupo para empezar.</div>':''}`;
 }
@@ -248,6 +253,13 @@ function modalNewPlayer(id=null){
 }
 
 function modalNewGroup(){modal("Crear grupo",`<form data-form="new-group"><div class="field"><label>Nombre del club o grupo</label><input name="name" maxlength="80" required placeholder="Ej. Pádel Aragón"/></div>${buttons("Crear grupo")}</form>`);}
+
+function modalEditGroup(id){
+  if(!store.session?.owner)return notify("Solo el propietario puede cambiar el nombre.",true);
+  const g=store.data.groups.find(g=>g.id===id);
+  if(!g)return notify("Grupo no encontrado.",true);
+  modal("Editar nombre del grupo",`<form data-form="edit-group" data-id="${esc(g.id)}"><div class="field"><label>Nombre del club o grupo</label><input name="name" required maxlength="80" value="${esc(g.name)}"/></div>${buttons("Guardar cambios")}</form>`);
+}
 
 function modalMembers(id){
   const g=store.data.groups.find(g=>g.id===id);
@@ -324,6 +336,11 @@ async function handleSubmit(form){
   }else if(form.dataset.form==="new-group"){
     const group=await store.write("createGroup",{name:get("name")});
     activeGroup=group.id;closeModal();notify("Grupo creado.");
+  }else if(form.dataset.form==="edit-group"){
+    if(!store.session?.owner)throw new Error("Solo el propietario puede cambiar el nombre.");
+    if(!get("name"))throw new Error("Escribe un nombre válido.");
+    await store.write("updateGroup",{id:form.dataset.id,name:get("name")});
+    closeModal();notify("Nombre del grupo actualizado.");
   }else if(form.dataset.form==="members"){
     await store.write("updateGroup",{id:form.dataset.id,memberIds:info.getAll("members")});
     closeModal();notify("Miembros actualizados.");
@@ -399,10 +416,25 @@ async function handleAction(target){
     case "add-player":modalNewPlayer();break;
     case "edit-player":modalNewPlayer(id);break;
     case "new-group":modalNewGroup();break;
+    case "edit-group":modalEditGroup(id);break;
     case "members-group":modalMembers(id);break;
     case "organizers-group":modalOrganizers(id);break;
     case "new-tournament":modalNewTournament();break;
     case "add-rounds":modalRounds(id);break;
+    case "delete-group":
+    case "delete-tournament":{
+      const group=a==="delete-group",obj=store.data[group?"groups":"tournaments"].find(x=>x.id===id);
+      if(!store.session?.owner||!obj)break;
+      const count=group?store.data.tournaments.filter(t=>t.groupId===id).length:1;
+      const typed=prompt(`Eliminar definitivamente ${obj.name} y ${count} torneo(s), sus rondas y resultados. Los jugadores se conservan. Haz una copia de seguridad antes. Escribe exactamente el nombre para confirmar:`);
+      if(typed===null)break;
+      if(typed!==obj.name){notify("El nombre no coincide. No se eliminó nada.",true);break;}
+      await task(async()=>{await store.write(group?"deleteGroup":"deleteTournament",{id,confirmName:typed});if(group&&activeGroup===id)activeGroup="all";selectedTournament=null;notify("Datos seleccionados eliminados.");});break;
+    }
+    case "finish-partial":
+      if(confirm("¿Cerrar con los partidos registrados? Los pendientes no puntúan. Se actualizará el ranking con lo jugado."))await task(async()=>{
+        await store.write("setTournamentStatus",{tournamentId:id,status:"finished",allowPartial:true});notify("Torneo cerrado con lo jugado.");
+      });break;
     case "finish-tournament":
       if(confirm("¿Finalizar el torneo y asignar los puntos al ranking histórico?"))await task(async()=>{
         await store.write("setTournamentStatus",{tournamentId:id,status:"finished"});notify("¡Torneo finalizado! Ranking actualizado.");
@@ -477,8 +509,8 @@ async function boot(){
     $("#reloadPage").onclick=()=>location.reload();
   }
   const timer=setInterval(()=>{
-    if(!store.demo&&!$("#modal").open&&!working&&!$("#view input:focus")){
-      store.refresh().then(render).catch(()=>{});
+    if(!store.demo&&!personalLink&&!document.hidden&&!$("#modal").open&&!working&&!$("#view input:focus")){
+      store.refresh().then(()=>{if(!working&&!$("#modal").open&&!$("#view input:focus"))render();}).catch(()=>{});
     }
   },Math.max(CONFIG.refreshSeconds,15)*1000);
   window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
