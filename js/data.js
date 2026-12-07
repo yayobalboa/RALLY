@@ -1,4 +1,3 @@
-
 import {CONFIG,isConfigured} from "../config.js";
 
 const SESSION_KEY="rally-session:"+CONFIG.scriptUrl;
@@ -132,14 +131,35 @@ export class PadelStore {
     if(!this.session?.canEdit)throw new Error("Inicia sesión como propietario u organizador.");
     if(this.pendingRefresh)await this.pendingRefresh.catch(()=>{});
     const value=await this.call(action,payload);
-    if(action==="saveScore"){
-      const index=this.data.matches.findIndex(m=>m.id===value.id);
-      if(index>=0)this.data.matches[index]=value;
-      else await this.refresh();
+    if(action==="deleteOrphanPlayers"){
+      const ids=new Set(value.ids);this.data.players=this.data.players.filter(p=>!ids.has(p.id));
+    }else if(action==="createTournament"&&value?.id){
+      this.data.tournaments.push(value);
+      this.mergeConfirmedRounds(value.id,payload.generated);
+    }else if(action==="addRounds"&&value?.created===payload.generated.length){
+      this.mergeConfirmedRounds(payload.tournamentId,payload.generated);
+    }else if(["saveScore","createGroup","updateGroup","createPlayer","updatePlayer","setTournamentStatus"].includes(action)&&value?.id){
+      const key={saveScore:"matches",createGroup:"groups",updateGroup:"groups",createPlayer:"players",updatePlayer:"players",setTournamentStatus:"tournaments"}[action];
+      // Only retain fields already public in the GET feed. Never keep private profile data or organizer emails.
+      let item=value;
+      if(key==="players")item={id:value.id,name:value.name,active:value.active!==false,createdAt:value.createdAt,age:value.showAge===true?value.age??null:null,photoData:value.showPhoto===true?value.photoData||"":"",showAge:value.showAge===true,showPhoto:value.showPhoto===true};
+      if(key==="groups")item={id:value.id,name:value.name,memberIds:value.memberIds||[],active:value.active!==false};
+      const i=this.data[key].findIndex(x=>x.id===item.id);
+      if(i>=0)this.data[key][i]=item;else this.data[key].push(item);
     }else{
       try{await this.refresh();}catch(error){console.warn("Cambio guardado; lectura pendiente",error);throw new Error("El servidor confirmó el cambio, pero no se pudo actualizar la vista. Recarga antes de repetirlo.");}
     }
     return value;
+  }
+
+  mergeConfirmedRounds(tournamentId,batches){
+    for(const batch of batches){
+      const round={...batch.round,tournamentId};
+      if(!this.data.rounds.some(r=>r.id===round.id))this.data.rounds.push(round);
+      for(const match of batch.matches){
+        if(!this.data.matches.some(m=>m.id===match.id))this.data.matches.push({...match,tournamentId,scoreA:null,scoreB:null});
+      }
+    }
   }
 
   async readPersonalProfile(playerId,accessToken){
@@ -234,6 +254,11 @@ export class PadelStore {
       const played=ms.filter(m=>m.scoreA!=null&&m.scoreB!=null).length;
       if(p.status==="finished"&&(!played||(played!==ms.length&&!p.allowPartial)))throw new Error("Registra resultados o confirma el cierre anticipado.");
       t.status=p.status;t.partial=p.status==="finished"&&played!==ms.length;return t;
+    }
+    if(action==="deleteOrphanPlayers"){
+      const ids=new Set(p.ids), used=new Set([...data.groups.flatMap(g=>g.memberIds||[]),...data.tournaments.flatMap(t=>t.playerIds||[]),...data.matches.flatMap(m=>[...m.teamA,...m.teamB]),...data.rounds.flatMap(r=>r.rests||[])]);
+      if(p.confirm!=="ELIMINAR"||!ids.size||p.ids.some(id=>used.has(id)||!find("players",id)))throw new Error("No se pueden eliminar los jugadores seleccionados.");
+      data.players=data.players.filter(x=>!ids.has(x.id));return {ids:p.ids};
     }
     if(action==="deleteGroup"||action==="deleteTournament"){
       const group=action==="deleteGroup",obj=find(group?"groups":"tournaments",p.id);
