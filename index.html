@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" content="#0b101b"/>
+  <meta name="description" content="Organiza tus Americanos de pádel, crea grupos, consulta rankings y registra partidos."/>
+  <title>Rally · Pádel Club</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml"/>
+  <link rel="stylesheet" href="./style.css"/>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a href="#inicio" class="brand" aria-label="Inicio de Rally">
+        <span class="brand-symbol">R<span>·</span></span>
+        <span><strong>RALLY</strong><small>PÁDEL CLUB</small></span>
+      </a>
+      <div class="side-label">TU CLUB</div>
+      <nav id="sidebarNav" class="side-nav" aria-label="Secciones">
+        <button class="nav-item active" data-action="navigate" data-view="inicio"><span>◈</span> Resumen</button>
+        <button class="nav-item" data-action="navigate" data-view="torneos"><span>▦</span> Torneos</button>
+        <button class="nav-item" data-action="navigate" data-view="ranking"><span>♜</span> Ranking</button>
+        <button class="nav-item" data-action="navigate" data-view="jugadores"><span>♧</span> Jugadores</button>
+        <button class="nav-item" data-action="navigate" data-view="grupos"><span>◎</span> Grupos</button>
+      </nav>
+      <div class="sidebar-bottom"><span class="live-dot"></span> Tu liga, tus reglas.<br/><small>Gestión inteligente de Americanos</small></div>
+    </aside>
+    <div class="main-column">
+      <header class="topbar">
+        <div class="top-left">
+          <span class="mobile-brand">R<span>·</span></span>
+          <label for="groupSelect" class="visually-hidden">Grupo actual</label>
+          <select id="groupSelect" class="group-switcher" aria-label="Filtrar por grupo"><option value="all">Todos los grupos</option></select>
+        </div>
+        <div class="top-right">
+          <span id="connection" class="connection">Conectando...</span>
+          <div id="googleLogin" class="google-login"></div>
+          <button id="signOut" class="button button-text" data-action="logout" hidden>Salir</button>
+        </div>
+      </header>
+      <main id="view" class="content" aria-live="polite">
+        <div class="loading"><span class="spinner"></span> Preparando tu liga...</div>
+      </main>
+      <footer>RALLY · Hecho para las retas que nunca terminan.</footer>
+    </div>
+  </div>
+  <nav class="mobile-nav" aria-label="Navegación móvil">
+    <button data-action="navigate" data-view="inicio">◈<span>Inicio</span></button>
+    <button data-action="navigate" data-view="torneos">▦<span>Torneos</span></button>
+    <button data-action="navigate" data-view="ranking">♜<span>Ranking</span></button>
+    <button data-action="navigate" data-view="jugadores">♧<span>Jugadores</span></button>
+    <button data-action="navigate" data-view="grupos">◎<span>Grupos</span></button>
+  </nav>
+  <dialog id="modal" class="dialog"><div id="modalContent"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
